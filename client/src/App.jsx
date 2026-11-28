@@ -16,6 +16,7 @@ import Compose from '@pages/app/Compose';
 import ApiKeys from '@pages/app/ApiKeys';
 import Domains from '@pages/app/Domains';
 import Senders from '@pages/app/Senders';
+import SenderFee from '@pages/app/SenderFee';
 import Templates from '@pages/app/Templates';
 import EmailLogs from '@pages/app/EmailLogs';
 import Billing from '@pages/app/Billing';
@@ -56,6 +57,7 @@ export default function App() {
               <Route path="/api-keys" element={<ProtectedRoute><ApiKeys /></ProtectedRoute>} />
               <Route path="/domains" element={<ProtectedRoute><Domains /></ProtectedRoute>} />
               <Route path="/senders" element={<ProtectedRoute><Senders /></ProtectedRoute>} />
+              <Route path="/senders/:senderId/fee" element={<ProtectedRoute><SenderFee /></ProtectedRoute>} />
               <Route path="/templates" element={<ProtectedRoute><Templates /></ProtectedRoute>} />
               <Route path="/logs" element={<ProtectedRoute><EmailLogs /></ProtectedRoute>} />
               <Route path="/sms/send" element={<ProtectedRoute><SmsSend /></ProtectedRoute>} />
