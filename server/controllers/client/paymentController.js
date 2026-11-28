@@ -5,6 +5,7 @@ const emailService = require('../../services/emailService');
 const adminNotifier = require('../../services/adminNotifier');
 const rateLimitService = require('../../services/rateLimitService');
 const smsTopupService = require('../../services/smsTopupService');
+const senderFeeService = require('../../services/senderFeeService'); // ── NEW
 const Transaction = require('../../models/client/Transaction');
 const Subscription = require('../../models/client/Subscription');
 const Invoice = require('../../models/client/Invoice');
@@ -76,6 +77,10 @@ async function activateSubscription(organizationId, planId, paymentMethod, invoi
   return { subscription, plan, startDate: base, periodEnd, wasFrozen, interval };
 }
 
+// ═════════════════════════════════════════════════════════════════════
+// STRIPE
+// ═════════════════════════════════════════════════════════════════════
+
 const stripeWebhook = async (req, res) => {
   try {
     const payload = req.body;
@@ -105,6 +110,70 @@ const stripeWebhook = async (req, res) => {
         ? await Invoice.findOne({ invoiceNumber: metaInvoiceNumber })
         : null;
 
+      // ── NEW: SMS sender fee branch ─────────────────────────────────
+      const metaType =
+        event.data?.object?.metadata?.type ||
+        (invoice?.type === 'sender_fee' ? 'sms_sender_fee' : null);
+
+      if (metaType === 'sms_sender_fee') {
+        const metaSenderId =
+          event.data?.object?.metadata?.senderId ||
+          (invoice?.senderId ? String(invoice.senderId) : null);
+
+        if (!metaSenderId) {
+          logger.error('Stripe sender fee webhook missing senderId');
+          return;
+        }
+
+        const tx = await Transaction.findOneAndUpdate(
+          { 'paymentProvider.transactionId': providerRef },
+          {
+            organizationId: metaOrgId,
+            userId: invoice?.userId,
+            type: 'sms_sender_fee',
+            status: 'pending',
+            amount: (event.data?.object?.amount_total || event.data?.object?.amount_paid || 0) / 100,
+            currency: (event.data?.object?.currency || 'usd').toUpperCase(),
+            paymentMethod: 'stripe',
+            invoiceId: invoice?._id,
+            invoiceNumber: invoice?.invoiceNumber,
+            paymentProvider: {
+              name: 'stripe',
+              transactionId: providerRef,
+            },
+            description: 'Stripe SMS sender registration fee',
+            metadata: {
+              type: 'sms_sender_fee',
+              senderId: metaSenderId,
+              invoiceId: invoice?._id ? String(invoice._id) : undefined,
+            },
+          },
+          { upsert: true, new: true }
+        );
+
+        const result = await senderFeeService.completeSenderFeePayment(
+          tx,
+          { reference: providerRef },
+          'stripe'
+        );
+
+        if (result.success) {
+          logger.info(
+            'Stripe sender fee confirmed: ' + providerRef + ' sender=' + metaSenderId
+          );
+        } else {
+          logger.error(
+            'Stripe sender fee settlement failed: ' +
+              result.reason +
+              ' tx=' +
+              tx._id
+          );
+        }
+        return;
+      }
+      // ── END NEW ─────────────────────────────────────────────────────
+
+      // ── Existing subscription flow ────────────────────────────────
       if (invoice && invoice.status !== 'paid') {
         await Invoice.findByIdAndUpdate(invoice._id, {
           status: 'paid',
@@ -203,6 +272,10 @@ const stripeWebhook = async (req, res) => {
   }
 };
 
+// ═════════════════════════════════════════════════════════════════════
+// M-PESA
+// ═════════════════════════════════════════════════════════════════════
+
 async function processMpesaCallback(payload, parsed) {
   try {
     if (!parsed.checkoutRequestId) return;
@@ -257,6 +330,38 @@ async function processMpesaCallback(payload, parsed) {
         }
         return;
       }
+
+      // ── NEW: SMS sender fee branch ────────────────────────────────
+      if (metaType === 'sms_sender_fee') {
+        const senderResult = await senderFeeService.completeSenderFeePayment(
+          transaction,
+          {
+            reference: parsed.mpesaReceiptNumber,
+            receiptNumber: parsed.mpesaReceiptNumber,
+            phoneNumber: parsed.phoneNumber,
+            amount: parsed.amount,
+          },
+          'mpesa'
+        );
+
+        if (senderResult.success) {
+          logger.info(
+            'SMS sender fee completed: ' +
+              parsed.mpesaReceiptNumber +
+              ' org=' +
+              transaction.organizationId
+          );
+        } else {
+          logger.error(
+            'SMS sender fee settlement failed: ' +
+              senderResult.reason +
+              ' tx=' +
+              transaction._id
+          );
+        }
+        return;
+      }
+      // ── END NEW ─────────────────────────────────────────────────────
 
       const invoice = transaction.invoiceId
         ? await Invoice.findById(transaction.invoiceId)
@@ -356,6 +461,29 @@ async function processMpesaCallback(payload, parsed) {
         return;
       }
 
+      // ── NEW: SMS sender fee failure branch ────────────────────────
+      if (metaType === 'sms_sender_fee') {
+        logger.warn(
+          'SMS sender fee failed: ' + parsed.resultCode + ' ' + parsed.resultDesc
+        );
+
+        // Best-effort notify the customer
+        const user = transaction.userId
+          ? await User.findById(transaction.userId).select('firstName email').lean()
+          : null;
+        if (user?.email) {
+          emailService.send(user.email, 'paymentRejected', {
+            firstName: user.firstName,
+            invoiceNumber: transaction.invoiceNumber,
+            reason: parsed.resultDesc || 'Payment was not completed',
+            supportUrl: (process.env.CLIENT_URL || '') + '/support',
+          }, { priority: 'normal', source: 'system', organizationId: transaction.organizationId, userId: user._id })
+            .catch((err) => logger.error('Sender fee paymentRejected email failed: ' + err.message));
+        }
+        return;
+      }
+      // ── END NEW ─────────────────────────────────────────────────────
+
       const user = transaction.userId ? await User.findById(transaction.userId) : null;
 
       if (user && user.email) {
@@ -440,6 +568,10 @@ const mpesaTimeout = async (req, res) => {
     if (!res.headersSent) res.status(200).json({ ResultCode: 0, ResultDesc: 'Accepted' });
   }
 };
+
+// ═════════════════════════════════════════════════════════════════════
+// PAYPAL (unchanged)
+// ═════════════════════════════════════════════════════════════════════
 
 const paypalWebhook = async (req, res) => {
   try {

@@ -10,6 +10,8 @@ const currencyService = require('../../services/currencyService');
 const rateLimitService = require('../../services/rateLimitService');
 const invoiceService = require('../../services/invoiceService');
 const emailService = require('../../services/emailService');
+const smsTopupService = require('../../services/smsTopupService');
+const senderFeeService = require('../../services/senderFeeService');
 const { AppError } = require('../../middleware/common/errorHandler');
 const logger = require('../../utils/logger');
 
@@ -250,7 +252,7 @@ const getPendingInvoice = async (req, res, next) => {
       dueDate: { $gt: new Date() },
     })
       .sort({ createdAt: -1 })
-      .select('invoiceNumber planId planName total currency status dueDate type');
+      .select('invoiceNumber planId planName total currency status dueDate type senderId');
 
     if (!invoice) {
       return res.status(200).json({ success: true, pending: false });
@@ -267,6 +269,7 @@ const getPendingInvoice = async (req, res, next) => {
         currency: invoice.currency,
         dueDate: invoice.dueDate,
         type: invoice.type,
+        senderId: invoice.senderId,
       },
     });
   } catch (error) { next(error); }
@@ -285,7 +288,17 @@ const payInvoice = async (req, res, next) => {
     if (invoice.status === 'paid') return next(new AppError('Invoice already paid', 400, 'VALIDATION_001'));
     if (invoice.status !== 'sent') return next(new AppError('Invoice is not payable', 400, 'VALIDATION_001'));
 
+    const isSenderFee = invoice.type === 'sender_fee';
+
     if (method === 'stripe') {
+      if (isSenderFee) {
+        return next(new AppError(
+          'Card payment is not available for sender registration fees. Use M-Pesa or contact support.',
+          400,
+          'PAYMENT_METHOD_UNAVAILABLE'
+        ));
+      }
+
       const organization = await Organization.findById(req.organizationId);
       const plan = await Plan.findById(invoice.planId);
       const session = await stripeService.createCheckoutSession(
@@ -301,6 +314,14 @@ const payInvoice = async (req, res, next) => {
     if (method === 'mpesa_stk') {
       if (!phoneNumber) return next(new AppError('phoneNumber is required', 400, 'VALIDATION_001'));
 
+      if (isSenderFee && !invoice.senderId) {
+        return next(new AppError(
+          'This invoice is missing a sender reference and cannot be paid online. Contact support.',
+          400,
+          'INVALID_INVOICE'
+        ));
+      }
+
       const userCurrency = req.user?.preferredCurrency || 'KES';
       const amount = await currencyService.convertPrice(invoice.total, invoice.currency, userCurrency);
 
@@ -311,19 +332,36 @@ const payInvoice = async (req, res, next) => {
       });
 
       if (!transaction) {
+        const txType = isSenderFee ? 'sms_sender_fee' : 'subscription';
+
+        const metadata = isSenderFee
+          ? {
+              type: 'sms_sender_fee',
+              senderId: String(invoice.senderId),
+              invoiceId: String(invoice._id),
+              invoiceNumber: invoice.invoiceNumber,
+            }
+          : {
+              planId: invoice.planId,
+              invoiceId: invoice._id,
+              invoiceNumber: invoice.invoiceNumber,
+            };
+
         transaction = await Transaction.create({
           organizationId: req.organizationId,
           userId: req.user._id,
-          type: 'subscription',
+          type: txType,
           status: 'pending',
           amount: invoice.total,
           currency: invoice.currency,
           convertedAmount: amount,
           paymentMethod: 'mpesa',
-          description: invoice.planName + ' Subscription',
+          description: isSenderFee
+            ? 'SMS sender registration fee'
+            : invoice.planName + ' Subscription',
           invoiceId: invoice._id,
           invoiceNumber: invoice.invoiceNumber,
-          metadata: { planId: invoice.planId, invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber },
+          metadata,
         });
       }
 
@@ -331,7 +369,9 @@ const payInvoice = async (req, res, next) => {
         phone: phoneNumber,
         amount,
         accountReference: invoice.invoiceNumber,
-        description: invoice.planName + ' Subscription',
+        description: isSenderFee
+          ? 'SMS sender fee'
+          : invoice.planName + ' Subscription',
       });
 
       if (!result.success) {
@@ -356,7 +396,14 @@ const payInvoice = async (req, res, next) => {
         transactionId: transaction._id,
       });
 
-      logger.info('M-Pesa STK initiated for invoice ' + invoice.invoiceNumber + ': ' + result.checkoutRequestId);
+      logger.info(
+        'M-Pesa STK initiated for invoice ' +
+          invoice.invoiceNumber +
+          ' (' +
+          invoice.type +
+          '): ' +
+          result.checkoutRequestId
+      );
 
       return res.status(200).json({
         success: true,
@@ -368,6 +415,13 @@ const payInvoice = async (req, res, next) => {
     }
 
     if (method === 'paypal') {
+      if (isSenderFee) {
+        return next(new AppError(
+          'PayPal is not available for sender registration fees. Use M-Pesa or contact support.',
+          400,
+          'PAYMENT_METHOD_UNAVAILABLE'
+        ));
+      }
       const plan = await Plan.findById(invoice.planId);
       const order = await paypalService.createOrder(plan, req.organizationId);
       await Invoice.findByIdAndUpdate(invoice._id, { paymentMethod: 'paypal' });
@@ -414,7 +468,32 @@ const getMpesaStatus = async (req, res, next) => {
     });
     if (!transaction) return next(new AppError('Transaction not found', 404, 'NOT_FOUND'));
 
+    const metaType = transaction.metadata?.get
+      ? transaction.metadata.get('type')
+      : transaction.metadata?.type;
+
+    const settleIfNeeded = async (providerData) => {
+      if (metaType === 'sms_sender_fee') {
+        try {
+          await senderFeeService.completeSenderFeePayment(transaction, providerData, 'mpesa');
+        } catch (err) {
+          logger.error('getMpesaStatus: sender fee settlement failed: ' + err.message);
+        }
+      } else if (metaType === 'sms_topup') {
+        try {
+          await smsTopupService.completeSmsTopup(transaction, providerData, 'mpesa');
+        } catch (err) {
+          logger.error('getMpesaStatus: sms topup settlement failed: ' + err.message);
+        }
+      }
+    };
+
     if (transaction.status === 'completed') {
+      await settleIfNeeded({
+        reference: transaction.mpesaDetails?.mpesaReceiptNumber || null,
+        receiptNumber: transaction.mpesaDetails?.mpesaReceiptNumber || null,
+        phoneNumber: transaction.mpesaDetails?.phoneNumber || null,
+      });
       return res.status(200).json({
         success: true,
         status: 'success',
@@ -447,7 +526,33 @@ const getMpesaStatus = async (req, res, next) => {
     }
 
     if (result.resultCode === mpesaService.RESULT_CODES.SUCCESS) {
-      return res.status(200).json({ success: true, status: 'success', message: 'Payment received' });
+      const providerData = {
+        reference: result.mpesaReceiptNumber || null,
+        receiptNumber: result.mpesaReceiptNumber || null,
+        phoneNumber: result.phoneNumber || null,
+        amount: result.amount,
+      };
+
+      if (metaType === 'sms_sender_fee' || metaType === 'sms_topup') {
+        await settleIfNeeded(providerData);
+      } else if (transaction.status !== 'completed') {
+        await Transaction.findByIdAndUpdate(transaction._id, {
+          status: 'completed',
+          'mpesaDetails.resultCode': result.resultCode,
+          'mpesaDetails.resultDesc': result.resultDesc,
+          'mpesaDetails.mpesaReceiptNumber': result.mpesaReceiptNumber,
+          'paymentProvider.name': 'mpesa',
+          'paymentProvider.transactionId': result.mpesaReceiptNumber,
+          'paymentProvider.receiptNumber': result.mpesaReceiptNumber,
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        status: 'success',
+        message: 'Payment received',
+        receipt: result.mpesaReceiptNumber,
+      });
     }
 
     return res.status(200).json({

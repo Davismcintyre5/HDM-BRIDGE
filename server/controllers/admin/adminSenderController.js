@@ -1,10 +1,16 @@
 const Sender = require('../../models/client/Sender');
 const PlatformSender = require('../../models/admin/Sender');
 const User = require('../../models/client/User');
+const Transaction = require('../../models/client/Transaction'); // ── NEW
 const { AppError } = require('../../middleware/common/errorHandler');
 const { invalidateUsageCache } = require('../../middleware/client/subscriptionCheck');
 const logger = require('../../utils/logger');
 const emailService = require('../../services/emailService');
+const senderFeeService = require('../../services/senderFeeService'); // ── NEW
+
+// ═════════════════════════════════════════════════════════════════════
+// PLATFORM SENDERS (admin-owned; unchanged)
+// ═════════════════════════════════════════════════════════════════════
 
 const getSenders = async (req, res, next) => {
   try {
@@ -168,10 +174,23 @@ const deleteSender = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
+// ═════════════════════════════════════════════════════════════════════
+// CLIENT SENDERS — review queue
+// ═════════════════════════════════════════════════════════════════════
+
+// ── CHANGED: exclude unpaid SMS applications from the queue ─────────
 const listClientSendersForReview = async (req, res, next) => {
   try {
     const senders = await Sender.find({
-      reviewStatus: { $in: ['pending', 'rejected'] },
+      $or: [
+        { reviewStatus: 'pending', channels: 'email' },
+        {
+          reviewStatus: 'pending',
+          channels: 'sms',
+          paymentStatus: { $in: ['paid', 'waived'] },
+        },
+        { reviewStatus: 'rejected' },
+      ],
     })
       .populate('organizationId', 'name')
       .populate('userId', 'name email firstName lastName')
@@ -223,6 +242,7 @@ const notifyClientOfSenderReview = async ({ templateKey, sender, data = {} }) =>
         firstName: recipient.firstName,
         senderName: sender.name,
         senderEmail: sender.email,
+        senderId: sender.senderId,
         sendersUrl: (process.env.CLIENT_URL || 'http://localhost:3000') + '/senders',
         ...data,
       },
@@ -238,6 +258,7 @@ const notifyClientOfSenderReview = async ({ templateKey, sender, data = {} }) =>
   }
 };
 
+// ── CHANGED: gate SMS approval on paymentStatus ─────────────────────
 const approveClientSender = async (req, res, next) => {
   try {
     const sender = await Sender.findOne({
@@ -248,6 +269,15 @@ const approveClientSender = async (req, res, next) => {
 
     const hasSms = Array.isArray(sender.channels) && sender.channels.includes('sms');
     const { atRegistered } = req.body;
+
+    // ── NEW: SMS fee must be settled before approval ──
+    if (hasSms && !['paid', 'waived'].includes(sender.paymentStatus)) {
+      return next(new AppError(
+        'SMS sender fee has not been paid. Confirm payment before approving.',
+        400,
+        'SMS_FEE_UNPAID'
+      ));
+    }
 
     if (hasSms && atRegistered !== true) {
       return next(new AppError(
@@ -280,6 +310,7 @@ const approveClientSender = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
+// ── CHANGED: refund fee on rejection if paid ────────────────────────
 const rejectClientSender = async (req, res, next) => {
   try {
     const { reason } = req.body;
@@ -303,6 +334,25 @@ const rejectClientSender = async (req, res, next) => {
     sender.reviewedBy = req.admin?._id || null;
     await sender.save();
 
+    // ── NEW: refund the SMS fee if it was paid ──
+    let refundInfo = null;
+    if (hasSms && sender.paymentStatus === 'paid') {
+      const refundResult = await senderFeeService.refundSenderFee(sender, {
+        reason: trimmedReason,
+      });
+      if (refundResult.success) {
+        refundInfo = refundResult;
+        logger.info('Sender fee refunded on rejection: sender=' + sender._id);
+      } else {
+        logger.warn(
+          'Sender fee refund failed on rejection: sender=' +
+            sender._id +
+            ' reason=' +
+            refundResult.reason
+        );
+      }
+    }
+
     await invalidateUsageCache(sender.organizationId, 'senders');
     logger.info('Client sender rejected: ' + sender.email + ' — ' + trimmedReason);
 
@@ -310,18 +360,128 @@ const rejectClientSender = async (req, res, next) => {
     notifyClientOfSenderReview({
       templateKey,
       sender,
-      data: { reason: trimmedReason },
+      data: {
+        reason: trimmedReason,
+        feeRefunded: !!refundInfo,
+        applicationFee: sender.applicationFee,
+        feeCurrency: sender.feeCurrency,
+      },
     });
 
     res.status(200).json({
       success: true,
       sender,
-      message: 'Sender rejected. The customer has been notified.',
+      refunded: !!refundInfo,
+      message: refundInfo
+        ? 'Sender rejected and registration fee refunded. The customer has been notified.'
+        : 'Sender rejected. The customer has been notified.',
+    });
+  } catch (error) { next(error); }
+};
+
+// ═════════════════════════════════════════════════════════════════════
+// NEW: admin fee settlement (out-of-band payment / waiver)
+// ═════════════════════════════════════════════════════════════════════
+
+const markSenderFeePaid = async (req, res, next) => {
+  try {
+    const { reference, method = 'manual' } = req.body || {};
+    if (!reference || !String(reference).trim()) {
+      return next(new AppError('Payment reference is required', 400, 'VALIDATION_001'));
+    }
+
+    const sender = await Sender.findById(req.params.id);
+    if (!sender) return next(new AppError('Sender not found', 404, 'NOT_FOUND'));
+    if (!Array.isArray(sender.channels) || !sender.channels.includes('sms')) {
+      return next(new AppError('Sender is not an SMS sender', 400, 'VALIDATION_001'));
+    }
+    if (['paid', 'waived'].includes(sender.paymentStatus)) {
+      return next(new AppError('Sender fee is already settled', 400, 'VALIDATION_001'));
+    }
+
+    const transaction = await Transaction.create({
+      organizationId: sender.organizationId,
+      userId: sender.userId,
+      type: 'sms_sender_fee',
+      status: 'pending',
+      amount: sender.applicationFee,
+      currency: sender.feeCurrency || 'KES',
+      paymentMethod: method,
+      paymentProvider: {
+        name: method,
+        transactionId: String(reference).trim(),
+        receiptNumber: String(reference).trim(),
+      },
+      description: 'SMS sender registration fee (admin mark paid)',
+      metadata: {
+        type: 'sms_sender_fee',
+        senderId: String(sender._id),
+      },
+    });
+
+    const result = await senderFeeService.completeSenderFeePayment(
+      transaction,
+      { reference: String(reference).trim() },
+      method
+    );
+
+    if (!result.success) {
+      logger.error(
+        'markSenderFeePaid settlement failed: sender=' +
+          sender._id +
+          ' reason=' +
+          result.reason
+      );
+      return next(
+        new AppError(
+          'Payment recorded but settlement failed: ' + result.reason,
+          500,
+          'SETTLEMENT_FAILED'
+        )
+      );
+    }
+
+    logger.info('Admin marked sender fee paid: sender=' + sender._id + ' ref=' + reference);
+    res.status(200).json({
+      success: true,
+      sender: result.sender,
+      message: 'Sender fee marked paid and advanced to review.',
+    });
+  } catch (error) { next(error); }
+};
+
+const waiveSenderFee = async (req, res, next) => {
+  try {
+    const { reason } = req.body || {};
+    const sender = await Sender.findById(req.params.id);
+    if (!sender) return next(new AppError('Sender not found', 404, 'NOT_FOUND'));
+    if (!Array.isArray(sender.channels) || !sender.channels.includes('sms')) {
+      return next(new AppError('Sender is not an SMS sender', 400, 'VALIDATION_001'));
+    }
+    if (['paid', 'waived'].includes(sender.paymentStatus)) {
+      return next(new AppError('Sender fee is already settled', 400, 'VALIDATION_001'));
+    }
+
+    sender.paymentStatus = 'waived';
+    if (!['approved', 'rejected'].includes(sender.reviewStatus)) {
+      sender.reviewStatus = 'pending';
+      sender.reviewSubmittedAt = new Date();
+    }
+    await sender.save();
+
+    logger.info(
+      'Sender fee waived: sender=' + sender._id + ' reason=' + (reason || '—')
+    );
+    res.status(200).json({
+      success: true,
+      sender,
+      message: 'Sender fee waived and advanced to review.',
     });
   } catch (error) { next(error); }
 };
 
 module.exports = {
+  // Platform senders
   getSenders,
   createSender,
   updateSender,
@@ -329,7 +489,13 @@ module.exports = {
   rejectSender,
   setDefaultSender,
   deleteSender,
+
+  // Client senders — review
   listClientSendersForReview,
   approveClientSender,
   rejectClientSender,
+
+  // Client senders — fee settlement (NEW)
+  markSenderFeePaid,
+  waiveSenderFee,
 };

@@ -26,7 +26,15 @@ const transactionSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['subscription', 'overage', 'refund', 'credit', 'manual', 'sms_topup'],
+      enum: [
+        'subscription',
+        'overage',
+        'refund',
+        'credit',
+        'manual',
+        'sms_topup',
+        'sms_sender_fee',
+      ],
       required: true,
     },
     status: {

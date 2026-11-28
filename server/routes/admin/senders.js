@@ -10,6 +10,8 @@ const {
   listClientSendersForReview,
   approveClientSender,
   rejectClientSender,
+  markSenderFeePaid,   // ── NEW
+  waiveSenderFee,      // ── NEW
 } = require('../../controllers/admin/adminSenderController');
 const { adminAuth, checkPermission } = require('../../middleware/admin/adminAuth');
 const { auditLog } = require('../../middleware/admin/adminAudit');
@@ -34,6 +36,23 @@ router.put(
   auditLog('reject', 'client_sender'),
   rejectClientSender
 );
+
+// ── NEW: admin fee settlement ──────────────────────────────────────
+router.patch(
+  '/client-review/:id/payment',
+  adminAuth,
+  checkPermission('system.edit'),
+  auditLog('mark_paid', 'client_sender'),
+  markSenderFeePaid
+);
+router.patch(
+  '/client-review/:id/waive',
+  adminAuth,
+  checkPermission('system.edit'),
+  auditLog('waive_fee', 'client_sender'),
+  waiveSenderFee
+);
+// ── END NEW ────────────────────────────────────────────────────────
 
 router.get('/', adminAuth, checkPermission('system.view'), getSenders);
 router.post('/', adminAuth, checkPermission('system.edit'), auditLog('create', 'sender'), createSender);

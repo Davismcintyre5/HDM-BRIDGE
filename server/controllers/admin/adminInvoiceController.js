@@ -5,6 +5,7 @@ const Plan = require('../../models/client/Plan');
 const User = require('../../models/client/User');
 const rateLimitService = require('../../services/rateLimitService');
 const emailService = require('../../services/emailService');
+const senderFeeService = require('../../services/senderFeeService');
 const { invalidateSubscriptionState } = require('../../middleware/client/requireActiveSubscription');
 const { AppError } = require('../../middleware/common/errorHandler');
 const logger = require('../../utils/logger');
@@ -60,7 +61,8 @@ const getInvoiceById = async (req, res, next) => {
     const invoice = await Invoice.findById(req.params.id)
       .populate('organizationId', 'name email')
       .populate('userId', 'firstName lastName email')
-      .populate('planId', 'name tier price');
+      .populate('planId', 'name tier price')
+      .populate('senderId', 'name email senderId applicationFee feeCurrency paymentStatus');
     if (!invoice) return next(new AppError('Invoice not found', 404, 'NOT_FOUND'));
     res.status(200).json({ success: true, invoice });
   } catch (error) { next(error); }
@@ -76,6 +78,68 @@ const confirmInvoice = async (req, res, next) => {
     if (invoice.status === 'paid') return next(new AppError('Invoice already paid', 400, 'VALIDATION_001'));
     if (invoice.status !== 'sent') return next(new AppError('Invoice is not confirmable', 400, 'VALIDATION_001'));
 
+    // ── SENDER FEE: short-circuit ──────────────────────────────────
+    if (invoice.type === 'sender_fee') {
+      if (!invoice.senderId) {
+        return next(new AppError('Sender fee invoice has no sender', 400, 'VALIDATION_001'));
+      }
+
+      const transaction = await Transaction.create({
+        organizationId: invoice.organizationId,
+        userId: invoice.userId,
+        type: 'sms_sender_fee',
+        status: 'pending',
+        amount: invoice.total,
+        currency: invoice.currency,
+        paymentMethod: invoice.paymentMethod || 'manual',
+        paymentProvider: {
+          name: invoice.paymentMethod || 'manual',
+          transactionId: reference,
+          receiptNumber: reference,
+        },
+        description: 'SMS Sender ID registration fee (admin confirm)',
+        invoiceId: invoice._id,
+        invoiceNumber: invoice.invoiceNumber,
+        metadata: {
+          type: 'sms_sender_fee',
+          senderId: String(invoice.senderId),
+          invoiceId: String(invoice._id),
+        },
+      });
+
+      invoice.paymentRef = reference;
+      invoice.confirmedBy = req.admin._id;
+      invoice.confirmedAt = new Date();
+      invoice.transactionId = transaction._id;
+      await invoice.save();
+
+      const result = await senderFeeService.completeSenderFeePayment(
+        transaction,
+        { reference },
+        invoice.paymentMethod || 'manual'
+      );
+
+      if (!result.success) {
+        logger.error(
+          'Admin confirm sender fee failed: ' + result.reason + ' invoice=' + invoice.invoiceNumber
+        );
+        return next(
+          new AppError('Payment recorded but settlement failed: ' + result.reason, 500, 'SETTLEMENT_FAILED')
+        );
+      }
+
+      logger.info(
+        'Admin confirmed sender fee invoice ' + invoice.invoiceNumber + ' ref=' + reference
+      );
+      return res.status(200).json({
+        success: true,
+        message: 'Sender fee confirmed and sender advanced to review',
+        invoice,
+        sender: result.sender,
+      });
+    }
+
+    // ── SUBSCRIPTION / RENEWAL / UPGRADE: existing flow ─────────────
     const plan = await Plan.findById(invoice.planId);
     const isRenewal = invoice.type === 'renewal';
 
@@ -120,10 +184,7 @@ const confirmInvoice = async (req, res, next) => {
 
     const base = canExtend ? existing.currentPeriodEnd : now;
 
-    const interval = invoice.planInterval
-      || plan?.price?.interval
-      || 'month';
-
+    const interval = invoice.planInterval || plan?.price?.interval || 'month';
     const periodEnd = new Date(base.getTime() + intervalToDays(interval) * 24 * 60 * 60 * 1000);
 
     await Subscription.findOneAndUpdate(
