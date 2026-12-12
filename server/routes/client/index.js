@@ -11,6 +11,7 @@ const billingRoutes = require('./billing');
 const currencyRoutes = require('./currency');
 const chatRoutes = require('./chat');
 const senderRoutes = require('./senders');
+const developerRoutes = require('./developers');
 
 
 router.use('/auth', authRoutes);
@@ -24,5 +25,6 @@ router.use('/billing', billingRoutes);
 router.use('/currency', currencyRoutes);
 router.use('/chat', chatRoutes);
 router.use('/senders', senderRoutes);
+router.use('/developers', developerRoutes);
 
 module.exports = router;

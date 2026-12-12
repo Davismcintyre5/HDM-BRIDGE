@@ -129,6 +129,7 @@ app.get('/api', (req, res) => {
       currency: '/api/currency',
       chat: '/api/chat',
       tracking: '/api/track',
+      developers: '/api/developers',
       webhooks: {
         stripe: '/api/payments/stripe/webhook',
         mpesa: '/api/payments/mpesa/callback',
