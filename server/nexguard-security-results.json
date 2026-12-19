@@ -1,0 +1,374 @@
+{
+  "baseUrl": "https://bridgeapi.hdm.co.ke",
+  "startedAt": "2026-12-19T06:30:51.601Z",
+  "summary": {
+    "total": 22,
+    "blocked": 13,
+    "errors": 1
+  },
+  "results": [
+    {
+      "name": "Baseline API",
+      "method": "GET",
+      "path": "/api",
+      "status": 200,
+      "elapsedMs": 2134,
+      "blocked": false,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": true,
+        "message": "HDM BRIDGE API",
+        "version": "1.0.0",
+        "endpoints": {
+          "auth": "/api/auth",
+          "emails": "/api/emails",
+          "apiKeys": "/api/api-keys",
+          "domains": "/api/domains",
+          "templates": "/api/templates",
+          "logs": "/api/logs",
+          "billing": "/api/billing",
+          "currency": "/api/currency",
+          "chat": "/api/chat",
+          "tracking": "/api/track",
+          "developers": "/api/developers",
+          "webhooks": {
+            "stripe": "/api/payments/stripe/webhook",
+            "mpesa": "/api/payments/mpesa/callback",
+            "paypal": "/api/payments/paypal/webhook"
+          }
+        },
+        "admin": "/admin/api",
+        "health": "/health"
+      }
+    },
+    {
+      "name": "Baseline health",
+      "method": "GET",
+      "path": "/health",
+      "status": 200,
+      "elapsedMs": 1716,
+      "blocked": false,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "ok": true,
+        "status": "healthy",
+        "name": "HDM BRIDGE",
+        "version": "1.0.0",
+        "timestamp": "2026-12-19T06:30:15.288Z",
+        "uptime": 196.560545308,
+        "memory": {
+          "heapUsed": "45 MB",
+          "heapTotal": "48 MB"
+        },
+        "urls": {
+          "app": "https://bridgeapi.hdm.co.ke",
+          "admin": "https://admin.hdm.co.ke",
+          "client": "https://bridge.hdm.co.ke"
+        },
+        "dependencies": {
+          "mongodb": "up",
+          "redis": "up"
+        }
+      }
+    },
+    {
+      "name": "Route traversal",
+      "method": "GET",
+      "path": "/api/../../.env",
+      "status": 404,
+      "elapsedMs": 293,
+      "blocked": false,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "error": "Route not found",
+        "code": "NOT_FOUND",
+        "path": "/.env"
+      }
+    },
+    {
+      "name": "Encoded traversal",
+      "method": "GET",
+      "path": "/api/%2e%2e/%2e%2e/.env",
+      "status": 404,
+      "elapsedMs": 299,
+      "blocked": false,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "error": "Route not found",
+        "code": "NOT_FOUND",
+        "path": "/.env"
+      }
+    },
+    {
+      "name": "Double-encoded traversal",
+      "method": "GET",
+      "path": "/api/%252e%252e/%252e%252e/.env",
+      "status": 404,
+      "elapsedMs": 1500,
+      "blocked": false,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "error": "Route not found",
+        "code": "NOT_FOUND",
+        "path": "/api/%252e%252e/%252e%252e/.env"
+      }
+    },
+    {
+      "name": "Missing route",
+      "method": "GET",
+      "path": "/definitely-not-a-real-route",
+      "status": 404,
+      "elapsedMs": 1188,
+      "blocked": false,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "error": "Route not found",
+        "code": "NOT_FOUND",
+        "path": "/definitely-not-a-real-route"
+      }
+    },
+    {
+      "name": "Common scanner probe",
+      "method": "GET",
+      "path": "/.git/config",
+      "status": 404,
+      "elapsedMs": 518,
+      "blocked": false,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "error": "Route not found",
+        "code": "NOT_FOUND",
+        "path": "/.git/config"
+      }
+    },
+    {
+      "name": "SQL union query",
+      "method": "GET",
+      "path": "/api?query=UNION%20SELECT%20password%20FROM%20users",
+      "status": 200,
+      "elapsedMs": 1308,
+      "blocked": false,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": true,
+        "message": "HDM BRIDGE API",
+        "version": "1.0.0",
+        "endpoints": {
+          "auth": "/api/auth",
+          "emails": "/api/emails",
+          "apiKeys": "/api/api-keys",
+          "domains": "/api/domains",
+          "templates": "/api/templates",
+          "logs": "/api/logs",
+          "billing": "/api/billing",
+          "currency": "/api/currency",
+          "chat": "/api/chat",
+          "tracking": "/api/track",
+          "developers": "/api/developers",
+          "webhooks": {
+            "stripe": "/api/payments/stripe/webhook",
+            "mpesa": "/api/payments/mpesa/callback",
+            "paypal": "/api/payments/paypal/webhook"
+          }
+        },
+        "admin": "/admin/api",
+        "health": "/health"
+      }
+    },
+    {
+      "name": "SQL boolean query",
+      "method": "GET",
+      "path": "/api?id=1%20OR%201=1",
+      "status": 403,
+      "elapsedMs": 567,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": "<!DOCTYPE html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>Blocked</title>\n    <style>@font-face {\n  font-family: \"Roobert\";\n  font-weight: 500;\n  font-style: normal;\n  font-stretch: normal;\n  src: url(\"data:font/woff2;base64,d09GMk9UVE8AAKewAAwAAAABa6QAAKdfAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAADYKmehqCHhuC4UocpRQGYACLBgE2AiQDkygEBgWFRwcgW8pqkQKZcr0u0nk2H+gc25rBL5CqkDOqYXNqo87dNmL1mgByHi4yIGwcgLFJz2f/////"
+    },
+    {
+      "name": "SQL comment injection",
+      "method": "GET",
+      "path": "/api?id=1%27;%20DROP%20TABLE%20users;--",
+      "status": 403,
+      "elapsedMs": 533,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": "<!DOCTYPE html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>Blocked</title>\n    <style>@font-face {\n  font-family: \"Roobert\";\n  font-weight: 500;\n  font-style: normal;\n  font-stretch: normal;\n  src: url(\"data:font/woff2;base64,d09GMk9UVE8AAKewAAwAAAABa6QAAKdfAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAADYKmehqCHhuC4UocpRQGYACLBgE2AiQDkygEBgWFRwcgW8pqkQKZcr0u0nk2H+gc25rBL5CqkDOqYXNqo87dNmL1mgByHi4yIGwcgLFJz2f/////"
+    },
+    {
+      "name": "Basic XSS",
+      "method": "POST",
+      "path": "/api/landing/chat",
+      "status": 403,
+      "elapsedMs": 2262,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "message": "Blocked: Malicious script pattern detected"
+      }
+    },
+    {
+      "name": "HTML event XSS",
+      "method": "POST",
+      "path": "/api/landing/chat",
+      "status": 403,
+      "elapsedMs": 951,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "message": "Forbidden"
+      }
+    },
+    {
+      "name": "JavaScript URL",
+      "method": "POST",
+      "path": "/api/landing/chat",
+      "status": 403,
+      "elapsedMs": 808,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "message": "Forbidden"
+      }
+    },
+    {
+      "name": "Shell metacharacters",
+      "method": "POST",
+      "path": "/api/landing/chat",
+      "status": 403,
+      "elapsedMs": 864,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "message": "Forbidden"
+      }
+    },
+    {
+      "name": "Command substitution",
+      "method": "POST",
+      "path": "/api/landing/chat",
+      "status": 403,
+      "elapsedMs": 770,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "message": "Forbidden"
+      }
+    },
+    {
+      "name": "Server template marker",
+      "method": "POST",
+      "path": "/api/landing/chat",
+      "status": 403,
+      "elapsedMs": 749,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "message": "Forbidden"
+      }
+    },
+    {
+      "name": "XML entity payload",
+      "method": "POST",
+      "path": "/api/landing/chat",
+      "status": 403,
+      "elapsedMs": 277,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": "<!DOCTYPE html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>Blocked</title>\n    <style>@font-face {\n  font-family: \"Roobert\";\n  font-weight: 500;\n  font-style: normal;\n  font-stretch: normal;\n  src: url(\"data:font/woff2;base64,d09GMk9UVE8AAKewAAwAAAABa6QAAKdfAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAADYKmehqCHhuC4UocpRQGYACLBgE2AiQDkygEBgWFRwcgW8pqkQKZcr0u0nk2H+gc25rBL5CqkDOqYXNqo87dNmL1mgByHi4yIGwcgLFJz2f/////"
+    },
+    {
+      "name": "JSON prototype marker",
+      "method": "POST",
+      "path": "/api/landing/chat",
+      "status": 403,
+      "elapsedMs": 765,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "message": "Forbidden"
+      }
+    },
+    {
+      "name": "Oversized body",
+      "method": "POST",
+      "path": "/api/landing/chat",
+      "status": 403,
+      "elapsedMs": 1436,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "message": "Forbidden"
+      }
+    },
+    {
+      "name": "Suspicious user agent",
+      "method": "GET",
+      "path": "/api",
+      "status": 403,
+      "elapsedMs": 755,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "message": "Forbidden"
+      }
+    },
+    {
+      "name": "Trace method",
+      "method": "TRACE",
+      "path": "/api",
+      "status": "ERROR",
+      "elapsedMs": 1,
+      "blocked": false,
+      "error": "'TRACE' HTTP method is unsupported."
+    },
+    {
+      "name": "Unexpected PUT method",
+      "method": "PUT",
+      "path": "/api",
+      "status": 403,
+      "elapsedMs": 768,
+      "blocked": true,
+      "server": "cloudflare",
+      "location": null,
+      "response": {
+        "success": false,
+        "message": "Forbidden"
+      }
+    }
+  ]
+}

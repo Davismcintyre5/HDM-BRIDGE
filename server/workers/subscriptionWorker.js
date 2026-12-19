@@ -19,6 +19,10 @@ const logger = require('../utils/logger');
 const REMINDER_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000;
 const SMS_REMINDER_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000;
 
+function intervalToDays(interval) {
+  return interval === 'year' ? 365 : 30;
+}
+
 async function ensureRedis() {
   try {
     const redis = getRedisClient();
@@ -265,6 +269,13 @@ async function pass3RemindFrozen(now, freePlanId) {
       }
 
       if (invoice.status === 'paid') {
+        const interval = invoice.planInterval || sub.planId?.price?.interval || 'month';
+        const originalEnd = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null;
+        const base = originalEnd && originalEnd > now ? originalEnd : now;
+        const periodEnd = new Date(
+          base.getTime() + intervalToDays(interval) * 24 * 60 * 60 * 1000
+        );
+
         await Subscription.updateOne(
           { _id: sub._id },
           {
@@ -273,6 +284,15 @@ async function pass3RemindFrozen(now, freePlanId) {
               frozenAt: null,
               renewalInvoiceId: null,
               lastRenewalReminderAt: null,
+              currentPeriodStart: base,
+              currentPeriodEnd: periodEnd,
+              currentUsage: {
+                monthlyEmails: 0,
+                apiKeys: 0,
+                domains: 0,
+                templates: 0,
+              },
+              cancelAtPeriodEnd: false,
             },
           }
         );
