@@ -23,6 +23,7 @@ const { startWorker: startSubscriptionWorker } = require('./workers/subscription
 const { startKeepAlive, stopKeepAlive } = require('./config/keepAlive');
 
 const botProtection = require('./middleware/global/botProtection');
+const nexguard = require('./middleware/global/nexguard');
 
 const APP_NAME = process.env.APP_NAME || 'HDM BRIDGE';
 const VERSION = '1.0.0';
@@ -78,6 +79,7 @@ app.use(
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(nexguard);
 app.use(compression());
 
 if (process.env.NODE_ENV === 'production') {

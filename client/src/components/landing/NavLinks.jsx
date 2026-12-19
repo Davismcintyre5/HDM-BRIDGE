@@ -9,6 +9,9 @@ export default function NavLinks() {
       <button onClick={() => scrollTo('features')} className="text-sm text-gray-600 hover:text-gray-900 transition-colors">
         Features
       </button>
+      <button onClick={() => scrollTo('developers')} className="text-sm text-gray-600 hover:text-gray-900 transition-colors">
+        Developers
+      </button>
       <button onClick={() => scrollTo('pricing')} className="text-sm text-gray-600 hover:text-gray-900 transition-colors">
         Pricing
       </button>

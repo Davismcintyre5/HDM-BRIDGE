@@ -6,6 +6,7 @@ const Backup = require('../../models/admin/Backup');
 const AIWidgetSetting = require('../../models/admin/AIWidgetSetting');
 const PlatformSender = require('../../models/admin/Sender');
 const logger = require('../../utils/logger');
+const { getNexguardMetrics } = require('../../middleware/global/nexguard');
 
 function humanUptime(seconds) {
   const s = Math.floor(seconds);
@@ -98,6 +99,22 @@ const getHealthFull = async (req, res) => {
     latencyMs: redisLatencyMs,
   };
   track(redisStatus);
+
+  /* nexguard */
+  const nexguardEnabled = !!process.env.NEXGUARD_BASE_URL && !!process.env.NEXGUARD_API_KEY;
+  let nexguardMetrics = { allowed: 0, blocked: 0 };
+  try {
+    nexguardMetrics = await getNexguardMetrics();
+  } catch (err) {
+    logger.error('Health: NexGuard metrics failed: ' + err.message);
+  }
+  const nexguardBlock = {
+    status: nexguardEnabled ? 'enabled' : 'disabled',
+    baseUrl: hostFromUrl(process.env.NEXGUARD_BASE_URL),
+    allowed: nexguardMetrics.allowed,
+    blocked: nexguardMetrics.blocked,
+  };
+  track(nexguardBlock.status);
 
   /* email */
   const brevoKeys = [
@@ -258,6 +275,7 @@ const getHealthFull = async (req, res) => {
     server: serverBlock,
     database: databaseBlock,
     redis: redisBlock,
+    nexguard: nexguardBlock,
     email: emailBlock,
     sms: smsBlock,
     queues: queuesBlock,

@@ -5,12 +5,14 @@ import { AppProvider } from '@context/AppContext';
 import { Toaster } from 'react-hot-toast';
 import PublicRoute from '@routes/PublicRoute';
 import ProtectedRoute from '@routes/ProtectedRoute';
+import LandingLayout from '@components/landing/LandingLayout';
 import Landing from '@pages/landing/Landing';
 import Login from '@pages/landing/Login';
 import Register from '@pages/landing/Register';
 import VerifyEmail from '@pages/landing/VerifyEmail';
 import ForgotPassword from '@pages/landing/ForgotPassword';
 import ResetPassword from '@pages/landing/ResetPassword';
+import DeveloperReference from '@pages/landing/DeveloperReference';
 import Dashboard from '@pages/app/Dashboard';
 import Compose from '@pages/app/Compose';
 import ApiKeys from '@pages/app/ApiKeys';
@@ -52,6 +54,7 @@ export default function App() {
               <Route path="/verify-email/:token" element={<PublicRoute><VerifyEmail /></PublicRoute>} />
               <Route path="/forgot-password" element={<PublicRoute><ForgotPassword /></PublicRoute>} />
               <Route path="/reset-password/:token" element={<PublicRoute><ResetPassword /></PublicRoute>} />
+              <Route path="/api-reference" element={<LandingLayout><DeveloperReference /></LandingLayout>} />
               <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
               <Route path="/compose" element={<ProtectedRoute><Compose /></ProtectedRoute>} />
               <Route path="/api-keys" element={<ProtectedRoute><ApiKeys /></ProtectedRoute>} />

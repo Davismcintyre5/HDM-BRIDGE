@@ -196,15 +196,28 @@ const getSystemHealth = async (req, res, next) => {
   try {
     const mongoose = require('mongoose');
     const { getRedisClient } = require('../../config/redis');
+    const { getNexguardMetrics } = require('../../middleware/global/nexguard');
     const dbStatus = mongoose.connection.readyState === 1;
     let redisStatus = false;
     try { const redis = getRedisClient(); await redis.ping(); redisStatus = true; } catch {}
+    let nexguardMetrics = { allowed: 0, blocked: 0 };
+    try {
+      nexguardMetrics = await getNexguardMetrics();
+    } catch {}
+    const nexguardStatus = process.env.NEXGUARD_BASE_URL && process.env.NEXGUARD_API_KEY
+      ? 'enabled'
+      : 'disabled';
     res.status(200).json({
       success: true,
       health: {
         server: 'running',
         database: dbStatus ? 'connected' : 'disconnected',
         redis: redisStatus ? 'connected' : 'disconnected',
+        nexguard: {
+          status: nexguardStatus,
+          allowed: nexguardMetrics.allowed,
+          blocked: nexguardMetrics.blocked,
+        },
         uptime: process.uptime(),
         timestamp: new Date(),
       },
