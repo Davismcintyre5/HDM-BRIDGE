@@ -533,7 +533,7 @@ HDM_FROM_NAME=${PLACEHOLDER_FROM_NAME}`}
                 </thead>
                 <tbody className="text-gray-700">
                   <tr className="border-b"><td className="py-2 font-mono text-xs">to</td><td className="py-2">string</td><td className="py-2">✅</td><td className="py-2">Recipient phone in international format (e.g. 254712345678)</td></tr>
-                  <tr className="border-b"><td className="py-2 font-mono text-xs">content</td><td className="py-2">string</td><td className="py-2">✅</td><td className="py-2">Message body (max 160 chars)</td></tr>
+                  <tr className="border-b"><td className="py-2 font-mono text-xs">content</td><td className="py-2">string</td><td className="py-2">✅</td><td className="py-2">Message body (max 1600 chars)</td></tr>
                   <tr className="border-b"><td className="py-2 font-mono text-xs">sender</td><td className="py-2">string</td><td className="py-2">—</td><td className="py-2">Sender name (default: HDM BRIDGE)</td></tr>
                   <tr><td className="py-2 font-mono text-xs">type</td><td className="py-2">string</td><td className="py-2">—</td><td className="py-2">transactional or marketing (default: transactional)</td></tr>
                 </tbody>
@@ -546,8 +546,10 @@ HDM_FROM_NAME=${PLACEHOLDER_FROM_NAME}`}
                 code={`{
   "success": true,
   "messageId": "sms_abc123_xyz",
+  "atMessageId": "ATXID_123456",
   "status": "sent",
-  "creditsUsed": 1
+  "costKes": 1,
+  "balanceAfter": 99
 }`}
               />
             </div>

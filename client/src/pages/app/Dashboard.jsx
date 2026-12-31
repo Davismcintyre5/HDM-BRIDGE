@@ -6,7 +6,7 @@ import Card from '../../components/app/ui/Card';
 import UsageCard from '../../components/app/features/Dashboard/UsageCard';
 import RecentActivity from '../../components/app/features/Dashboard/RecentActivity';
 import QuickSend from '../../components/app/features/Dashboard/QuickSend';
-import { FiSend, FiCheckCircle, FiAlertCircle, FiTrendingUp, FiSmartphone } from 'react-icons/fi';
+import { FiSend, FiCheckCircle, FiAlertCircle, FiTrendingUp, FiSmartphone, FiKey } from 'react-icons/fi';
 import { Link } from 'react-router-dom';
 import { smsAPI } from '@api/sms';
 import { formatCurrency } from '@utils/helpers';
@@ -55,6 +55,29 @@ export default function Dashboard() {
           <StatCard icon={FiTrendingUp} label="Opened" value={stats.opened} color="blue" />
           <StatCard icon={FiAlertCircle} label="Bounced" value={stats.bounced} color="red" />
         </StatGrid>
+
+        <Card>
+          <div className="flex items-start justify-between gap-4 flex-wrap">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-lg bg-indigo-50 flex items-center justify-center">
+                <FiKey className="w-5 h-5 text-indigo-600" />
+              </div>
+              <div>
+                <h3 className="font-semibold text-gray-900">API setup</h3>
+                <p className="text-sm text-gray-500 mt-1">
+                  Create or copy an API key, then set it in your application environment.
+                </p>
+                <code className="mt-3 block text-xs font-mono text-gray-700 whitespace-pre-wrap">
+{`HDM_API_KEY=hdm_your_api_key_here
+HDM_API_URL=${API_URL}`}
+                </code>
+              </div>
+            </div>
+            <Link to="/api-keys" className="btn-primary btn-sm">
+              <FiKey className="w-4 h-4 mr-1" /> Manage API keys
+            </Link>
+          </div>
+        </Card>
 
         {sms && (
           <Card>

@@ -12,7 +12,32 @@ const fallbackDocs = {
   },
   endpoints: [
     { method: 'POST', path: '/emails/send', auth: 'apiKey', description: 'Send a transactional email' },
-    { method: 'POST', path: '/sms/send', auth: 'apiKey', description: 'Send an SMS message' },
+    {
+      method: 'POST',
+      path: '/sms/send',
+      auth: 'apiKey',
+      description: 'Send an SMS message',
+      body: {
+        to: { type: 'string', required: true, example: '254712345678' },
+        content: { type: 'string', required: true, example: 'Your code is 123456' },
+        sender: { type: 'string', required: false, example: 'HDM BRIDGE' },
+        type: { type: 'string', required: false, enum: ['transactional', 'marketing'], default: 'transactional' },
+      },
+      sampleBody: {
+        to: '254712345678',
+        content: 'Your code is 123456',
+        sender: 'HDM BRIDGE',
+        type: 'transactional',
+      },
+      sampleResponse: {
+        success: true,
+        messageId: 'sms_abc123_xyz',
+        atMessageId: 'ATXID_123456',
+        status: 'sent',
+        costKes: 1,
+        balanceAfter: 99,
+      },
+    },
     { method: 'GET', path: '/senders/platform', auth: 'none', description: 'List verified platform senders' },
     { method: 'GET', path: '/currency/rates', auth: 'none', description: 'Get exchange rates' },
   ],
@@ -141,6 +166,24 @@ export default function DeveloperReference() {
                   </span>
                 </div>
                 <p className="mt-2 text-sm text-gray-600">{item.description}</p>
+                {item.body && (
+                  <div className="mt-4 grid md:grid-cols-2 gap-4">
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Request body</h3>
+                      <pre className="mt-2 rounded-lg bg-gray-900 p-4 text-xs text-gray-100 overflow-x-auto">
+                        {JSON.stringify(item.sampleBody || item.body, null, 2)}
+                      </pre>
+                    </div>
+                    {item.sampleResponse && (
+                      <div>
+                        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Sample response</h3>
+                        <pre className="mt-2 rounded-lg bg-gray-900 p-4 text-xs text-gray-100 overflow-x-auto">
+                          {JSON.stringify(item.sampleResponse, null, 2)}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
