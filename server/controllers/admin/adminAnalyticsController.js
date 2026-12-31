@@ -1,6 +1,7 @@
 const User = require('../../models/client/User');
 const Organization = require('../../models/client/Organization');
 const EmailLog = require('../../models/client/EmailLog');
+const SmsLog = require('../../models/client/SmsLog');
 const Transaction = require('../../models/client/Transaction');
 const Subscription = require('../../models/client/Subscription');
 const currencyService = require('../../services/currencyService');
@@ -163,6 +164,57 @@ const getEmailVolume = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
+const getMessageTotals = async (req, res, next) => {
+  try {
+    const sentStatuses = ['sent', 'delivered', 'opened', 'clicked'];
+    const [emailCountsByAccount, totalSms] = await Promise.all([
+      EmailLog.aggregate([
+        { $match: { status: { $in: sentStatuses } } },
+        { $project: { status: 1, providerAccountId: 1 } },
+        {
+          $group: {
+            _id: { $ifNull: ['$providerAccountId', 'unattributed'] },
+            sent: { $sum: 1 },
+          },
+        },
+      ]),
+      SmsLog.countDocuments({ status: { $in: ['sent', 'delivered'] } }),
+    ]);
+
+    const counts = new Map(emailCountsByAccount.map((row) => [row._id, row.sent]));
+    const configuredAccountCount = [
+      process.env.BREVO_API_KEY,
+      process.env.BREVO_API_KEY_2,
+      process.env.BREVO_API_KEY_3,
+    ].filter(Boolean).length;
+    const emailsByAccount = Array.from({ length: configuredAccountCount }, (_, index) => {
+      const id = 'account-' + (index + 1);
+      return {
+        accountId: id,
+        account: 'Account ' + (index + 1),
+        sent: counts.get(id) || 0,
+      };
+    });
+    const unattributedEmails = counts.get('unattributed') || 0;
+    if (unattributedEmails > 0) {
+      emailsByAccount.push({
+        accountId: null,
+        account: 'Unattributed',
+        sent: unattributedEmails,
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      totals: {
+        emailsSent: emailCountsByAccount.reduce((total, row) => total + row.sent, 0),
+        smsSent: totalSms,
+        emailsByAccount,
+      },
+    });
+  } catch (error) { next(error); }
+};
+
 const getRevenueAnalytics = async (req, res, next) => {
   try {
     const reportingCurrency = await getReportingCurrency();
@@ -277,6 +329,7 @@ module.exports = {
   getDashboardStats,
   getUserGrowth,
   getEmailVolume,
+  getMessageTotals,
   getRevenueAnalytics,
   getPlanDistribution,
 };

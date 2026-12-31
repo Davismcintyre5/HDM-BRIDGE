@@ -1,40 +1,69 @@
 const axios = require('axios');
 const EmailLog = require('../models/client/EmailLog');
+const SystemSetting = require('../models/admin/SystemSetting');
 
 const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
 
-const BREVO_KEYS = [
+const BREVO_ACCOUNTS = [
   process.env.BREVO_API_KEY,
   process.env.BREVO_API_KEY_2,
   process.env.BREVO_API_KEY_3,
-].filter(Boolean);
-
-async function sendWithFallback(payload, attempt = 0) {
-  if (attempt >= BREVO_KEYS.length) {
-    throw new Error('All Brevo accounts exhausted or rate limited');
-  }
-
-  const apiKey = BREVO_KEYS[attempt];
-  console.log('Using Brevo account ' + (attempt + 1) + ': ' + apiKey.substring(0, 10) + '...');
-
-  try {
-    const response = await axios.post(BREVO_API_URL, payload, {
-      headers: { 'api-key': apiKey, 'Content-Type': 'application/json' },
+].reduce((accounts, apiKey) => {
+  if (apiKey) {
+    accounts.push({
+      id: 'account-' + (accounts.length + 1),
+      apiKey,
     });
-    return response;
-  } catch (error) {
-    const status = error.response?.status;
-    const msg = error.response?.data?.message || error.message;
-
-    if (status === 429 || status === 402 || msg.includes('quota') || msg.includes('limit')) {
-      console.log('⚠️ Brevo account ' + (attempt + 1) + ' limit reached: ' + msg);
-      if (attempt + 1 < BREVO_KEYS.length) {
-        console.log('🔄 Switching to Brevo account ' + (attempt + 2) + '...');
-        return sendWithFallback(payload, attempt + 1);
-      }
-    }
-    throw error;
   }
+  return accounts;
+}, []);
+
+async function sendWithFallback(payload) {
+  if (BREVO_ACCOUNTS.length === 0) {
+    throw new Error('No email provider accounts are configured');
+  }
+
+  const activeAccountSetting = await SystemSetting.findOne({ key: 'brevo_active_account_id' }).lean();
+  const activeAccountId = activeAccountSetting?.value || BREVO_ACCOUNTS[0].id;
+  const activeAccountIndex = BREVO_ACCOUNTS.findIndex((account) => account.id === activeAccountId);
+  if (activeAccountIndex === -1) {
+    throw new Error('The configured active email provider account is unavailable');
+  }
+
+  const orderedAccounts = [
+    ...BREVO_ACCOUNTS.slice(activeAccountIndex),
+    ...BREVO_ACCOUNTS.slice(0, activeAccountIndex),
+  ];
+
+  for (let index = 0; index < orderedAccounts.length; index++) {
+    const account = orderedAccounts[index];
+
+    try {
+      const response = await axios.post(BREVO_API_URL, payload, {
+        headers: { 'api-key': account.apiKey, 'Content-Type': 'application/json' },
+      });
+      return { response, accountId: account.id };
+    } catch (error) {
+      const status = error.response?.status;
+      const msg = error.response?.data?.message || error.message;
+      const canFallback =
+        status === 402 ||
+        status === 408 ||
+        status === 425 ||
+        status === 429 ||
+        (status >= 500 && status < 600) ||
+        (!error.response && Boolean(error.request)) ||
+        /quota|limit/i.test(msg);
+
+      if (!canFallback || index + 1 >= orderedAccounts.length) {
+        throw error;
+      }
+
+      console.warn('Email provider account reached a limit; trying the next configured account');
+    }
+  }
+
+  throw new Error('All configured email provider accounts failed');
 }
 
 async function processEmailJob(job) {
@@ -67,13 +96,14 @@ async function processEmailJob(job) {
       payload.replyTo = { email: emailData.replyTo };
     }
 
-    const response = await sendWithFallback(payload);
+    const { response, accountId } = await sendWithFallback(payload);
 
     await EmailLog.updateOne(
       { messageId: emailData.messageId },
       {
         $set: {
           status: 'sent',
+          providerAccountId: accountId,
           'deliveryDetails.smtpMessageId': response.data.messageId,
           'deliveryDetails.deliveredAt': new Date(),
         },
@@ -145,12 +175,12 @@ async function processEmailJob(job) {
 
 async function startWorker() {
   try {
-    if (BREVO_KEYS.length === 0) {
+    if (BREVO_ACCOUNTS.length === 0) {
       console.error('❌ No BREVO_API_KEY configured');
       return;
     }
 
-    console.log('✅ Brevo accounts: ' + BREVO_KEYS.length);
+    console.log('✅ Email provider accounts: ' + BREVO_ACCOUNTS.length);
 
     const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
     const isUpstash = redisUrl.includes('upstash.io');

@@ -1,22 +1,29 @@
 const User = require('../../models/client/User');
 const Organization = require('../../models/client/Organization');
 const EmailLog = require('../../models/client/EmailLog');
+const SystemSetting = require('../../models/admin/SystemSetting');
 const emailService = require('../../services/emailService');
 const { AppError } = require('../../middleware/common/errorHandler');
 const logger = require('../../utils/logger');
 
 const getEmailStats = async (req, res, next) => {
   try {
-    const BREVO_KEYS = [
+    const accounts = [
       process.env.BREVO_API_KEY,
       process.env.BREVO_API_KEY_2,
       process.env.BREVO_API_KEY_3,
-    ].filter(Boolean);
+    ].reduce((configured, key) => {
+      if (key) configured.push(key);
+      return configured;
+    }, []);
+    const activeAccountSetting = await SystemSetting.findOne({ key: 'brevo_active_account_id' }).lean();
+    const activeAccountId = activeAccountSetting?.value || (accounts.length ? 'account-1' : null);
 
-    const accounts = BREVO_KEYS.map((key, i) => ({
+    const accountDetails = accounts.map((key, i) => ({
+      id: 'account-' + (i + 1),
       account: 'Account ' + (i + 1),
       keyPrefix: key.substring(0, 10) + '...',
-      isActive: true,
+      isPrimary: 'account-' + (i + 1) === activeAccountId,
     }));
 
     const today = new Date();
@@ -35,14 +42,15 @@ const getEmailStats = async (req, res, next) => {
       User.countDocuments({ isActive: true, isEmailVerified: true }),
     ]);
 
-    const dailyLimit = BREVO_KEYS.length * 300;
+    const dailyLimit = accounts.length * 300;
     const usagePercent = dailyLimit > 0 ? Math.round((todayCount / dailyLimit) * 100) : 0;
 
     res.status(200).json({
       success: true,
       stats: {
-        accounts,
-        accountsCount: BREVO_KEYS.length,
+        accounts: accountDetails,
+        activeAccountId,
+        accountsCount: accounts.length,
         dailyLimit,
         sentToday: todayCount,
         sentThisMonth: monthCount,
@@ -51,6 +59,41 @@ const getEmailStats = async (req, res, next) => {
         totalReachableUsers: totalUsers,
       },
     });
+  } catch (error) { next(error); }
+};
+
+const setActiveEmailAccount = async (req, res, next) => {
+  try {
+    const { accountId } = req.body;
+    const configuredAccounts = [
+      process.env.BREVO_API_KEY,
+      process.env.BREVO_API_KEY_2,
+      process.env.BREVO_API_KEY_3,
+    ].filter(Boolean);
+    const isConfigured = /^account-[1-3]$/.test(accountId || '') &&
+      Number(accountId.slice('account-'.length)) <= configuredAccounts.length;
+
+    if (!isConfigured) {
+      return next(new AppError('Select a configured email account', 400, 'VALIDATION_001'));
+    }
+
+    await SystemSetting.findOneAndUpdate(
+      { key: 'brevo_active_account_id' },
+      {
+        $set: {
+          value: accountId,
+          type: 'string',
+          description: 'Primary email sending account',
+          group: 'notifications',
+          isPublic: false,
+          isEditable: true,
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    logger.info('Admin selected primary email account: ' + accountId);
+    res.status(200).json({ success: true, activeAccountId: accountId });
   } catch (error) { next(error); }
 };
 
@@ -163,4 +206,4 @@ const sendToAllUsers = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
-module.exports = { getEmailStats, getOrgActivity, sendToUser, sendToAllUsers };
+module.exports = { getEmailStats, setActiveEmailAccount, getOrgActivity, sendToUser, sendToAllUsers };

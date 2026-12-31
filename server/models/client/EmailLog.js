@@ -19,6 +19,10 @@ const emailLogSchema = new mongoose.Schema(
     apiKeyName: {
       type: String,
     },
+    providerAccountId: {
+      type: String,
+      select: false,
+    },
     source: {
       type: String,
       enum: ['api', 'dashboard', 'system', 'broadcast'],
@@ -57,9 +61,9 @@ const emailLogSchema = new mongoose.Schema(
       index: true,
     },
     deliveryDetails: {
-      smtpResponse: String,
-      smtpMessageId: String,
-      smtpServer: String,
+      smtpResponse: { type: String, select: false },
+      smtpMessageId: { type: String, select: false },
+      smtpServer: { type: String, select: false },
       attempts: { type: Number, default: 0 },
       lastAttempt: Date,
       deliveredAt: Date,

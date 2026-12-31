@@ -275,7 +275,11 @@ const getEmailStatus = async (req, res, next) => {
     const emailLog = await EmailLog.findOne({
       messageId,
       organizationId: req.organizationId,
-    }).select('messageId status source apiKeyName from to subject deliveryDetails tracking bounce spam createdAt');
+    }).select(
+      'messageId status source apiKeyName from to subject ' +
+      'deliveryDetails.attempts deliveryDetails.lastAttempt deliveryDetails.deliveredAt ' +
+      'tracking bounce spam createdAt'
+    );
 
     if (!emailLog) {
       return next(new AppError('Email not found', 404, 'NOT_FOUND'));
